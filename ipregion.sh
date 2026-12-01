@@ -1,15 +1,27 @@
 #!/usr/bin/env bash
 
+# Associative arrays, ${var,,} and mapfile need bash 4 (macOS ships 3.2). Plain [ ] so that the
+# check itself runs in old shells too
+if [ -z "${BASH_VERSINFO:-}" ] || [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
+  echo "ipregion.sh needs bash 4 or newer (this is ${BASH_VERSION:-not bash})" >&2
+  exit 1
+fi
+
 # print_cell strips color codes with an extended pattern: +([0-9;])
 shopt -s extglob
 
 # YYYY.MM.DD.N, N = change of the day. Bump on every change of this file (CI checks it)
-SCRIPT_VERSION="2026.12.01.4"
+SCRIPT_VERSION="2026.12.01.5"
 SCRIPT_URL="https://github.com/XaksFlaX/ipregion-fixed"
 DEPENDENCIES=("jq" "curl" "util-linux")
 USER_AGENT="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
 # One temporary directory for the spinner, per-request statuses and parallel results
-WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/ipregion_XXXXXX")
+WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/ipregion_XXXXXX") || WORK_DIR=""
+# Without it every "$WORK_DIR/..." would be a file in the root directory
+if [[ -z "$WORK_DIR" || ! -d "$WORK_DIR" ]]; then
+  echo "ipregion.sh: cannot create a temporary directory in ${TMPDIR:-/tmp}" >&2
+  exit 1
+fi
 SPINNER_SERVICE_FILE="$WORK_DIR/spinner"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -56,6 +68,8 @@ UPDATE_CHECK=true
 # not with whatever is on main
 UPDATE_CHECK_URL="https://github.com/XaksFlaX/ipregion-fixed/releases/latest/download/ipregion.sh"
 UPDATE_CHECK_PID=""
+# Background check jobs, for on_signal
+CHECK_PIDS=()
 LATEST_VERSION=""
 IPV4_ONLY=false
 IPV6_ONLY=false
@@ -653,10 +667,11 @@ IDENTITY_SERVICES=(
 )
 
 # Services asked about the IPv6 address over IPv4: their API hosts have no IPv6, but they look up
-# any address given in the URL (ipinfo.io left this list for ipinfo_widget, which asks v6.ipinfo.io)
+# any address given in the URL (ipinfo.io left this list for ipinfo_widget, which asks v6.ipinfo.io).
+# Not ipapi.is: its free tier allows 30 requests a day per IP, then blocks the IP for a day, and a
+# second request per run halved that
 IPV6_OVER_IPV4_SERVICES=(
   "IPAPI_COM"
-  "IPAPI_IS"
   "IPQUERY_IO"
 )
 
@@ -719,8 +734,15 @@ error_exit() {
   local message="$1"
   local exit_code="${2:-1}"
   printf "%s %s\n" "$(color ERROR '[ERROR]')" "$(color TABLE_HEADER "$message")" >&2
-  display_help
+  # To stderr: with -j the output must stay JSON or nothing
+  display_help >&2
   exit "$exit_code"
+}
+
+# A failure at run time: the message without the help
+fatal() {
+  printf "%s %s\n" "$(color ERROR '[ERROR]')" "$(color TABLE_HEADER "$1")" >&2
+  exit 1
 }
 
 display_help() {
@@ -784,8 +806,9 @@ prompt_for_installation() {
   local missing_pkgs=("${@:2}")
   local answer
 
-  echo "Missing dependencies: ${missing_pkgs[*]}"
-  echo "Will run: $command"
+  # stderr: with -j stdout must stay JSON or nothing
+  echo "Missing dependencies: ${missing_pkgs[*]}" >&2
+  echo "Will run: $command" >&2
   read -r -p "Install now? [y/N]: " answer
 
   case "${answer,,}" in
@@ -793,8 +816,8 @@ prompt_for_installation() {
       return 0
       ;;
     *)
-      echo "Nothing installed. To install manually: $command"
-      exit 0
+      echo "Nothing installed. To install manually: $command" >&2
+      exit 1
       ;;
   esac
 }
@@ -934,10 +957,11 @@ is_valid_json() {
   jq -e . >/dev/null 2>&1 <<<"$json"
 }
 
+# An HTML page or JSON of another shape must not print "jq: parse error" in the middle of the table
 process_json() {
   local json="$1"
   local jq_filter="$2"
-  jq -r "$jq_filter" <<<"$json"
+  jq -r "$jq_filter" <<<"$json" 2>/dev/null
 }
 
 format_value() {
@@ -963,18 +987,29 @@ print_value_or_colored() {
   color "$color_name" "$value"
 }
 
+is_ipv4() {
+  [[ "$1" =~ ^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$ ]]
+}
+
+# Hex groups and colons, at least two colons (an embedded IPv4 tail is not used by the lookups)
+is_ipv6() {
+  [[ "$1" =~ ^[0-9A-Fa-f:]{2,39}$ && "$1" == *:*:* ]]
+}
+
 mask_ipv4() {
   local ip="$1"
   echo "${ip%.*.*}.*.*"
 }
 
+# The first three groups: "2001:db8:abcd:1::5" -> "2001:db8:abcd::", "2001:db8::1" -> "2001:db8:0::".
+# Plain bash: the old awk loop never ended on a string with fewer than 8 groups and no "0" group
 mask_ipv6() {
-  local ip="$1"
-  echo "$ip" | awk -F: '{
-    for(i=1;i<=NF;i++) if($i=="") $i="0";
-    while(NF<8) for(i=1;i<=8;i++) if($i=="0"){NF++; break;}
-    printf "%s:%s:%s::\n", $1, $2, $3
-  }'
+  local ip="$1" head
+  local -a groups=()
+
+  head="${ip%%::*}"
+  IFS=: read -r -a groups <<<"$head"
+  printf '%s:%s:%s::\n' "${groups[0]:-0}" "${groups[1]:-0}" "${groups[2]:-0}"
 }
 
 parse_arguments() {
@@ -993,11 +1028,17 @@ parse_arguments() {
         shift
         ;;
       -g | --group)
-        GROUPS_TO_SHOW="$2"
+        require_option_value "$@"
+        case "$2" in
+          all | primary | custom | cdn | network) GROUPS_TO_SHOW="$2" ;;
+          *) error_exit "Unknown group: $2. Use primary, custom, cdn, network or all" ;;
+        esac
         shift 2
         ;;
       -t | --timeout)
-        if [[ "$2" =~ ^[0-9]+$ ]]; then
+        require_option_value "$@"
+        # 0 would turn every timeout off
+        if [[ "$2" =~ ^[1-9][0-9]*$ ]]; then
           CURL_TIMEOUT="$2"
         else
           error_exit "Invalid timeout value: $2. Timeout must be a positive integer"
@@ -1017,16 +1058,19 @@ parse_arguments() {
         shift
         ;;
       -p | --proxy)
+        require_option_value "$@"
         PROXY_ADDR="$2"
         log "$LOG_INFO" "Using SOCKS5 proxy: $PROXY_ADDR"
         shift 2
         ;;
       -i | --interface)
+        require_option_value "$@"
         INTERFACE_NAME="$2"
         log "$LOG_INFO" "Using interface: $INTERFACE_NAME"
         shift 2
         ;;
       -P | --parallel)
+        require_option_value "$@"
         if [[ "$2" =~ ^[1-9][0-9]*$ ]]; then
           PARALLEL_JOBS="$2"
         else
@@ -1043,11 +1087,30 @@ parse_arguments() {
         ;;
     esac
   done
+
+  # Together they would leave nothing to check
+  if [[ "$IPV4_ONLY" == true && "$IPV6_ONLY" == true ]]; then
+    error_exit "Options -4 and -6 cannot be used together"
+  fi
+}
+
+# An option that takes a value: the value must be there and must not be the next option
+# ("-g" alone used to loop forever: shift 2 does nothing when one argument is left)
+require_option_value() {
+  if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then
+    error_exit "Option $1 needs a value"
+  fi
 }
 
 check_ip_support() {
   local version="$1"
   log "$LOG_INFO" "Checking for IPv${version} support"
+
+  # Slim images have no ip (iproute2): then the external address lookups decide
+  if ! command -v ip >/dev/null 2>&1; then
+    log "$LOG_WARN" "No ip command: IPv${version} support is checked by the address lookups"
+    return 0
+  fi
 
   if ip "-${version}" addr show scope global 2>/dev/null | grep -q "inet${version//4/ }"; then
     log "$LOG_INFO" "IPv${version} is supported"
@@ -1067,9 +1130,13 @@ get_external_ip() {
     log "$LOG_INFO" "Checking external IPv4 addresses"
     for service in "${IDENTITY_SERVICES[@]}"; do
       ip="$(make_request GET "https://$service" --ip-version 4 2>/dev/null)"
-      if [[ -n "$ip" ]]; then
+      ip="${ip//[[:space:]]/}"
+      # An error page or anything else is not an address: it would end up in URLs and in the header
+      if is_ipv4 "$ip"; then
         counts[$ip]=$(( ${counts[$ip]:-0} + 1 ))
         log "$LOG_INFO" "[$service] IPv4: $ip"
+      elif [[ -n "$ip" ]]; then
+        log "$LOG_WARN" "[$service] answered something that is not an IPv4 address"
       fi
     done
 
@@ -1098,9 +1165,12 @@ get_external_ip() {
     log "$LOG_INFO" "Checking external IPv6 addresses"
     for service in "${IDENTITY_SERVICES[@]}"; do
       ip="$(make_request GET "https://$service" --ip-version 6 2>/dev/null)"
-      if [[ -n "$ip" ]]; then
+      ip="${ip//[[:space:]]/}"
+      if is_ipv6 "$ip"; then
         counts[$ip]=$(( ${counts[$ip]:-0} + 1 ))
         log "$LOG_INFO" "[$service] IPv6: $ip"
+      elif [[ -n "$ip" ]]; then
+        log "$LOG_WARN" "[$service] answered something that is not an IPv6 address"
       fi
     done
 
@@ -1142,7 +1212,9 @@ get_asn() {
   if is_valid_json "$response"; then
     asn=$(process_json "$response" '.data.asn.asn // empty')
     asn=${asn#AS}
-    asn_name=$(process_json "$response" '.data.asn.name // empty')
+    # Printed in the header: only digits, and the name without control characters
+    asn=${asn//[^0-9]/}
+    asn_name=$(sanitize_value "$(process_json "$response" '.data.asn.name // empty')")
   fi
 
   log "$LOG_INFO" "ASN info: ${asn:+AS$asn} $asn_name"
@@ -1424,7 +1496,13 @@ process_response() {
   fi
 
   if [[ "$response_format" == "plain" ]]; then
-    echo "$response" | tr -d '\r\n '
+    response=$(tr -d '\r\n ' <<<"$response")
+    # A bare country code; "upstream connect error" or "404 page not found" are not
+    if [[ "$response" =~ ^[A-Z]{2}$ ]]; then
+      echo "$response"
+    else
+      echo "N/A"
+    fi
     return
   fi
 
@@ -1617,6 +1695,20 @@ process_custom_service() {
   add_result "$group" "$display_name" "$ipv4_result" "$ipv6_result"
 }
 
+# A value from a remote answer goes to the terminal: tabs become spaces, other control characters
+# (\r, BEL, escape sequences that retitle or clear the terminal) go away, but the script's own color
+# codes ("\e[...m") stay; "|||" and \x1f would split the stored row
+sanitize_value() {
+  local value="$1"
+
+  value=${value//$'\n'/}
+  value=${value//$'\t'/ }
+  value=${value//|||/|}
+  # sed, not ${//}: in bash 5.2 an "&" in a ${//} replacement means the matched text. Color codes
+  # are parked as \x01, every other control character is removed, then the codes come back
+  printf '%s' "$value" | LC_ALL=C sed -E $'s/\xc2[\x80-\x9f]//g; s/\x1b\\[([0-9;]*)m/\x01\\1m/g; s/[\x02-\x1f\x7f]//g; s/\x01([0-9;]*m)/\x1b[\\1/g; s/\x01//g'
+}
+
 check_service() {
   local group="$1"
   local service="$2"
@@ -1666,6 +1758,7 @@ run_service_groups() {
       check_service "$group" "$service"
     ) &
     pids+=("$!")
+    CHECK_PIDS+=("$!")
     running=$((running + 1))
 
     # Only the check jobs are waited for: the spinner also runs in the background
@@ -1753,10 +1846,8 @@ add_result() {
   local ipv4="$3"
   local ipv6="$4"
 
-  ipv4=${ipv4//$'\n'/}
-  ipv4=${ipv4//$'\t'/ }
-  ipv6=${ipv6//$'\n'/}
-  ipv6=${ipv6//$'\t'/ }
+  ipv4=$(sanitize_value "$ipv4")
+  ipv6=$(sanitize_value "$ipv6")
 
   # Parallel jobs hand their result to run_service_groups through a file
   if [[ -n "${RESULT_OUT:-}" ]]; then
@@ -2040,6 +2131,11 @@ print_update_notice() {
 }
 
 print_results() {
+  # Here, not inside $(get_latest_version): a command substitution is a subshell, which cannot wait
+  # for a job of the main shell, so a slow update check was read before it finished
+  if [[ -n "$UPDATE_CHECK_PID" ]]; then
+    wait "$UPDATE_CHECK_PID" 2>/dev/null
+  fi
   LATEST_VERSION=$(get_latest_version)
   finalize_json
 
@@ -2095,7 +2191,7 @@ SUMMARY_FILTER='
     | map({kind: kind, label: row_label})) as $rows
   | ([ (.results.network // [])[] | select(.service != "DNS resolver")
        | {service, value: ((.[$v] // "") | plain)}
-       | select(.value | IN("", "N/A", "null", "Timeout", "RateLimited") | not)
+       | select(.value | IN("", "N/A", "null", "Timeout", "RateLimited", "Blocked") | not)
        | select(.value | test(", Low$") | not)
        | (.service | capture("\\((?<s>[^)]*)\\)").s // "") as $source
        | (if .value == "Yes" then [.service | sub(" \\(.*"; "")] else (.value | split(", ")) end)
@@ -2151,18 +2247,19 @@ lookup_cloudflare() {
   done <<<"$response"
 }
 
+# iplocation.com answers IPV6_NOT_SUPPORTED for IPv6 addresses and has no IPv6 itself: IPv4 only
+# (the IPv6 column used to send the IPv4 address over IPv6)
 lookup_iplocation_com() {
   local ip_version="$1"
-  local response ip
+  local response
 
-  if [[ -n "$EXTERNAL_IPV4" ]]; then
-    ip="$EXTERNAL_IPV4"
-  else
-    ip="$EXTERNAL_IPV6"
+  if [[ "$ip_version" != "4" || -z "$EXTERNAL_IPV4" ]]; then
+    return
   fi
 
-  response=$(make_request POST "https://iplocation.com" --ip-version "$ip_version" --user-agent "$USER_AGENT" --data "ip=$ip")
-  process_json "$response" ".country_code"
+  response=$(make_request POST "https://iplocation.com" --ip-version 4 --user-agent "$USER_AGENT" \
+    --data "ip=$EXTERNAL_IPV4")
+  process_json "$response" '.country_code? // empty | select(test("^[A-Z]{2}$"))'
 }
 
 lookup_2ip() {
@@ -2300,7 +2397,8 @@ lookup_netflix_catalog() {
     response=$(make_request GET "https://www.netflix.com/title/$title" --follow \
       --ip-version "$ip_version" --user-agent "$USER_AGENT")
 
-    if [[ -z "$response" ]]; then
+    # A Netflix page carries netflix.reactContext; an error page does not and used to count as "Full"
+    if ! grep -q 'netflix.reactContext' <<<"$response"; then
       continue
     fi
 
@@ -2322,7 +2420,7 @@ lookup_netflix_catalog() {
   response=$(make_request GET "https://www.netflix.com/title/80018499" --follow \
     --ip-version "$ip_version" --user-agent "$USER_AGENT")
 
-  if [[ -n "$response" ]] && ! grep -q "Oh no!" <<<"$response"; then
+  if grep -q 'netflix.reactContext' <<<"$response" && ! grep -q "Oh no!" <<<"$response"; then
     print_value_or_colored "Originals only" "HEART"
   fi
 }
@@ -2424,15 +2522,24 @@ lookup_reddit_guest_access() {
   local ip_version="$1"
   local response is_available color_name
 
-  response=$(make_request GET "https://www.reddit.com" --ip-version "$ip_version" --user-agent "$USER_AGENT")
+  response=$(make_request GET "https://www.reddit.com" --ip-version "$ip_version" --user-agent "$USER_AGENT" \
+    --with-status)
 
-  if [[ -n "$response" ]]; then
-    is_available="Yes"
-    color_name="SERVICE"
-  else
-    is_available="No"
-    color_name="HEART"
-  fi
+  # 2xx/3xx: the site opens; 403: Reddit refuses this IP ("blocked by network security"). A timeout,
+  # a failed connection or a 5xx page says nothing: the cell stays empty and shows the reason
+  case "$(tail -n1 <<<"$response")" in
+    2?? | 3??)
+      is_available="Yes"
+      color_name="SERVICE"
+      ;;
+    403)
+      is_available="No"
+      color_name="HEART"
+      ;;
+    *)
+      return
+      ;;
+  esac
 
   print_value_or_colored "$is_available" "$color_name"
 }
@@ -2463,19 +2570,16 @@ lookup_youtube_premium() {
     --header "Cookie: SOCS=CAISNQgDEitib3FfaWRlbnRpdHlmcm9udGVuZHVpc2VydmVyXzIwMjUwNzMwLjA1X3AwGgJlbiACGgYIgPC_xAY" \
     --header "Accept-Language: en-US,en;q=0.9")
 
-  if [[ -z "$response" ]]; then
-    echo ""
-    return
-  fi
-
-  is_available=$(grep -io "youtube premium is not available in your country" <<<"$response")
-
-  if [[ -z "$is_available" ]]; then
+  # "No" from the page that says so; "Yes" only from a real YouTube page, which carries its config
+  # (INNERTUBE_CONTEXT_GL): an error or consent page does not and used to count as "Yes"
+  if grep -qi "youtube premium is not available in your country" <<<"$response"; then
+    is_available="No"
+    color_name="HEART"
+  elif grep -q '"INNERTUBE_CONTEXT_GL"' <<<"$response"; then
     is_available="Yes"
     color_name="SERVICE"
   else
-    is_available="No"
-    color_name="HEART"
+    return
   fi
 
   print_value_or_colored "$is_available" "$color_name"
@@ -2491,19 +2595,16 @@ lookup_youtube_music() {
     --header "Cookie: SOCS=CAISNQgDEitib3FfaWRlbnRpdHlmcm9udGVuZHVpc2VydmVyXzIwMjUwNzMwLjA1X3AwGgJlbiACGgYIgPC_xAY" \
     --header "Accept-Language: en-US,en;q=0.9")
 
-  if [[ -z "$response" ]]; then
-    echo ""
-    return
-  fi
-
-  is_available=$(grep -io "YouTube Music is not available in your area" <<<"$response")
-
-  if [[ -z "$is_available" ]]; then
+  # As in lookup_youtube_premium. The "not available in your area" page is a small page without the
+  # config, so it is checked first
+  if grep -qi "YouTube Music is not available in your area" <<<"$response"; then
+    is_available="No"
+    color_name="HEART"
+  elif grep -q '"INNERTUBE_CONTEXT_GL"' <<<"$response"; then
     is_available="Yes"
     color_name="SERVICE"
   else
-    is_available="No"
-    color_name="HEART"
+    return
   fi
 
   print_value_or_colored "$is_available" "$color_name"
@@ -2515,22 +2616,32 @@ lookup_google_search_captcha() {
 
   response=$(make_request GET "https://www.google.com/search?q=cats" --ip-version "$ip_version" \
     --user-agent "$USER_AGENT" \
-    --header "Accept-Language: en-US,en;q=0.9")
+    --header "Accept-Language: en-US,en;q=0.9" --with-status)
 
-  if [[ -z "$response" ]]; then
-    echo ""
-    return
-  fi
-
-  is_captcha=$(grep -iE "unusual traffic from|is blocked|unaddressed abuse" <<<"$response")
-
-  if [[ -z "$is_captcha" ]]; then
-    is_captcha="No"
-    color_name="SERVICE"
-  else
-    is_captcha="Yes"
-    color_name="HEART"
-  fi
+  # Google sends an IP it distrusts to its captcha with a redirect to /sorry/ (or answers 429).
+  # Otherwise it now answers 200 with a JavaScript check page instead of results, so the old text
+  # markers ("unusual traffic") never showed up; that page means no captcha
+  case "$(tail -n1 <<<"$response")" in
+    429)
+      is_captcha="Yes"
+      color_name="HEART"
+      ;;
+    3??)
+      if grep -q '/sorry/' <<<"$response"; then
+        is_captcha="Yes"
+        color_name="HEART"
+      else
+        return
+      fi
+      ;;
+    200)
+      is_captcha="No"
+      color_name="SERVICE"
+      ;;
+    *)
+      return
+      ;;
+  esac
 
   print_value_or_colored "$is_captcha" "$color_name"
 }
@@ -2582,15 +2693,23 @@ lookup_spotify_signup() {
     --header "X-Client-Id: $SPOTIFY_CLIENT_ID" \
     --user-agent "$USER_AGENT")
 
-  status=$(process_json "$response" ".status")
-  is_country_launched=$(process_json "$response" ".is_country_launched")
+  if ! is_valid_json "$response"; then
+    return
+  fi
 
+  # Not "// empty": jq's // would drop a false as well
+  status=$(process_json "$response" '.status? | select(. != null) | tostring')
+  is_country_launched=$(process_json "$response" '.is_country_launched? | select(. != null) | tostring')
+
+  # Only an answer that says so: an error page or a failed request used to show "Yes"
   if [[ "$status" == "120" || "$status" == "320" || "$is_country_launched" == "false" ]]; then
     available="No"
     color_name="HEART"
-  else
+  elif [[ "$is_country_launched" == "true" ]]; then
     available="Yes"
     color_name="SERVICE"
+  else
+    return
   fi
 
   print_value_or_colored "$available" "$color_name"
@@ -2712,16 +2831,19 @@ lookup_grok_access() {
 # Services that close themselves to Russia (from the geoblock list of vernette/censorcheck, kept
 # where Russia gets a 403 and the Netherlands and Germany do not). 2xx/3xx = open, 403 = blocked
 # for this IP: an IP that some databases place in Russia may get it too. Cloudflare's bot check
-# also answers 403 now and then, so a 403 is asked once more, and its "Just a moment..."
+# also answers 403 now and then, so a 403 is asked up to three times, and its "Just a moment..."
 # challenge page is shown as Captcha, not as a block
 check_ru_restricted() {
   local url="$1"
   local ip_version="$2"
   local response attempt
 
-  for attempt in 1 2; do
+  # A 403 is asked up to three times: a block for this IP repeats, while a Cloudflare node can refuse
+  # one request and the next one (often through another node) passes, e.g. graylog.org over IPv6
+  # from Moldova: 403 from the KIV node, 200 from OTP
+  for attempt in 1 2 3; do
     response=$(make_request GET "$url" --ip-version "$ip_version" --user-agent "$USER_AGENT" --with-status)
-    [[ "$(tail -n1 <<<"$response")" == "403" && $attempt -eq 1 ]] || break
+    [[ "$(tail -n1 <<<"$response")" == "403" && $attempt -lt 3 ]] || break
     sleep 1
   done
 
@@ -2847,8 +2969,8 @@ lookup_proxycheck() {
     return
   fi
 
-  case "$(jq -r --arg ip "$ip" '.[$ip].proxy // empty' <<<"$response")" in
-    yes) print_value_or_colored "$(jq -r --arg ip "$ip" '.[$ip].type // "Proxy"' <<<"$response")" "HEART" ;;
+  case "$(jq -r --arg ip "$ip" '.[$ip].proxy? // empty' <<<"$response" 2>/dev/null)" in
+    yes) print_value_or_colored "$(jq -r --arg ip "$ip" '.[$ip].type? // "Proxy"' <<<"$response" 2>/dev/null)" "HEART" ;;
     no) print_value_or_colored "No" "SERVICE" ;;
   esac
 }
@@ -2904,7 +3026,14 @@ lookup_dns_resolver() {
 
 lookup_apple() {
   local ip_version="$1"
-  make_request GET "https://gspe1-ssl.ls.apple.com/pep/gcc" --ip-version "$ip_version"
+  local response
+
+  response=$(make_request GET "https://gspe1-ssl.ls.apple.com/pep/gcc" --ip-version "$ip_version")
+  response="${response//[[:space:]]/}"
+  # The answer is a bare code ("DE"); an error page went into the table as it was
+  if [[ "$response" =~ ^[A-Z]{2}$ ]]; then
+    echo "$response"
+  fi
 }
 
 lookup_steam() {
@@ -3088,8 +3217,92 @@ check_doh() {
     return 1
 }
 
+# Every process below this script (checks, their command substitutions, timeout and curl, the
+# spinner, the update check), from /proc: ps is missing in slim images
+descendant_pids() {
+  local -A children=()
+  local stat line pid ppid current
+  local -a queue=("$$")
+
+  for stat in /proc/[0-9]*/stat; do
+    { read -r line <"$stat"; } 2>/dev/null || continue
+    pid=${stat#/proc/}
+    pid=${pid%/stat}
+    # Not the subshell doing this scan, not zombies (exited, waiting to be reaped)
+    [[ "$pid" == "$BASHPID" ]] && continue
+    line=${line##*") "}
+    [[ "$line" == Z* ]] && continue
+    read -r _ ppid _ <<<"$line"
+    children[$ppid]+=" $pid"
+  done
+
+  while ((${#queue[@]} > 0)); do
+    current=${queue[0]}
+    queue=("${queue[@]:1}")
+    for pid in ${children[$current]:-}; do
+      echo "$pid"
+      queue+=("$pid")
+    done
+  done
+}
+
+# Ctrl-C or TERM: stop every background check before the EXIT trap removes WORK_DIR, otherwise they
+# keep running and print "No such file or directory" for the files they write there. Killing only
+# the job subshells is not enough: their command substitutions go on, and a check waiting for curl
+# does not even die of the terminal's SIGINT (curl runs under timeout in another process group, and
+# bash exits on SIGINT only together with its child). So the whole tree below the script is frozen:
+# scan, stop the new processes, scan again until a scan finds none (a process not yet frozen may
+# have started the next check meanwhile), then SIGTERM and resume so that they take it
+on_signal() {
+  local code="$1" round pid
+  local -a pids=() fresh=()
+  local -A frozen=()
+
+  trap '' INT TERM HUP
+  spinner_stop
+
+  if [[ -d /proc/$$ ]]; then
+    for ((round = 0; round < 20; round++)); do
+      mapfile -t pids < <(descendant_pids)
+      fresh=()
+      for pid in "${pids[@]}"; do
+        [[ -n "${frozen[$pid]:-}" ]] && continue
+        frozen[$pid]=1
+        fresh+=("$pid")
+      done
+      ((${#fresh[@]} == 0)) && break
+      kill -STOP "${fresh[@]}" 2>/dev/null
+    done
+    if ((${#frozen[@]} > 0)); then
+      kill -TERM "${!frozen[@]}" 2>/dev/null
+      kill -CONT "${!frozen[@]}" 2>/dev/null
+    fi
+  else
+    if ((${#CHECK_PIDS[@]} > 0)); then
+      kill "${CHECK_PIDS[@]}" 2>/dev/null
+    fi
+    if [[ -n "$UPDATE_CHECK_PID" ]]; then
+      kill "$UPDATE_CHECK_PID" 2>/dev/null
+    fi
+  fi
+
+  wait 2>/dev/null
+  exit "$code"
+}
+
 main() {
   parse_arguments "$@"
+
+  # wait -n, which keeps PARALLEL_JOBS checks running, appeared in bash 4.3
+  if ((BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 3)); then
+    log "$LOG_WARN" "bash ${BASH_VERSION%%(*} has no wait -n: checks run one by one"
+    PARALLEL_JOBS=1
+  fi
+
+  trap 'on_signal 130' INT
+  trap 'on_signal 143' TERM
+  # A closed terminal (ssh connection lost) must not leave the checks running either
+  trap 'on_signal 129' HUP
 
   install_dependencies
   check_doh
@@ -3100,6 +3313,9 @@ main() {
   IPV6_SUPPORTED=$?
 
   get_external_ip
+  if [[ -z "$EXTERNAL_IPV4" && -z "$EXTERNAL_IPV6" ]]; then
+    fatal "Could not determine the external IP address: no network connection, or the proxy or interface does not work"
+  fi
   get_asn
   start_update_check
 
@@ -3108,7 +3324,6 @@ main() {
   local show_spinner=false
   if [[ "$JSON_OUTPUT" != true && "$VERBOSE" != true && -t 1 ]]; then
     show_spinner=true
-    trap 'spinner_stop; exit' INT TERM
     spinner_start
   fi
 
@@ -3123,7 +3338,6 @@ main() {
 
   if [[ "$show_spinner" == true ]]; then
     spinner_stop
-    trap - INT TERM
   fi
 
   print_results

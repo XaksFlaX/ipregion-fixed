@@ -28,29 +28,32 @@ bash <(curl -fsSL https://raw.githubusercontent.com/XaksFlaX/ipregion-fixed/main
 
 ### Output example
 
-A VPS in Moldova, version 2026.10.23.9 (IP addresses, ASN and host name are hidden):
+A VPS in Moldova, version 2026.12.01.5 (IP addresses and ASN are hidden):
 
 ![Example output of ipregion-fixed](docs/example-output.png)
 
 How to read it:
 
-- **Blocks** — Google and YouTube, AI assistants, Video, Music, Social, (since 2026.10.23.13) Closed to Russia, Other,
+- **Blocks** — Google and YouTube, AI assistants, Video, Music, Social, Closed to Russia, Other,
   then GeoIP databases, CDN and IP reputation.
 - **Columns** — the same check over IPv4 and IPv6. `N/A` in the IPv6 column usually means the service has no IPv6.
-  ip-api.com, ipapi.is and ipquery.io have no IPv6 either, but they look up any address: they are asked about the IPv6 address over IPv4.
+  ip-api.com and ipquery.io have no IPv6 either, but they look up any address: they are asked about the IPv6 address over IPv4
+  (not ipapi.is: its free tier allows 30 requests a day per IP and then blocks the IP for a day).
 - **Country codes** — where the service thinks the IP is. Here services disagree: about half see Moldova (`MD`), half Romania (`RO`).
 - **YouTube Premium / Music `No`** — Google sees Moldova, where they are not offered.
-- **ChatGPT / Claude / Gemini / Copilot Access `Yes`** — all four work from this IP.
+- **ChatGPT / Claude / Gemini / Copilot Access `Yes`** — all four work from this IP; ChatGPT, Gemini and Copilot themselves
+  see Moldova.
 - **Netflix Catalog `Originals only`** — Netflix shows only its own titles here.
 - **Disney+ `No`** — Disney refuses this IP ("Forbidden location").
 - **Reddit `Blocked`** — Reddit blocks this IP (typical for hosting); Guest Access `No`: even the site does not open.
-- **The second block** — GeoIP databases; **YouTube/Netflix CDN** — the country of the node that serves video.
+- **The second block** — GeoIP databases; **CDN** — the country and airport code of the node that serves video.
+  ipapi.is is `N/A` here: it had blocked this IP for a day after 30 requests (see [A reason instead of N/A](#a-reason-instead-of-na)).
 - **[Network block](#ip-reputation-and-dns)** — all three sources see a hosting address, proxycheck also calls it a VPN;
   the DNS resolver is Google in Germany (checked once, so the IPv6 column says `same as IPv4`).
 - **Legend** — share of services that see each country, counted over country codes only.
 - **[Summary](#summary)** — what works and what does not, per IP version. Here two kinds of refusals are visible:
   YouTube Premium and Music because of the country (Google sees Moldova), Netflix, Disney+ and Reddit because of the
-  hosting/VPN address. On IPv6 Reddit and Prime Video are `Not checked`: they have no IPv6.
+  hosting/VPN address. On IPv6 Prime Video, Reddit, Swagger, Redis and Dell are `Not checked`: they have no IPv6.
 
 ## What is new in this fork
 
@@ -84,7 +87,8 @@ and its site is behind bot protection, so there is no regional signal.
 Services that close themselves to Russia (from the geoblock list of [vernette/censorcheck](https://github.com/vernette/censorcheck)):
 Patreon, Snyk, Swagger, Graylog, Redis, Notion and Dell. Each was checked from Russia, the Netherlands and Germany and kept only
 if Russia gets HTTP 403 while the others do not. `Yes` = the site opens, `Blocked` = 403 for this IP, `Captcha` = Cloudflare's
-bot check ("Just a moment...") instead of an answer; a 403 is asked once more before it counts. A server abroad can get
+bot check ("Just a moment...") instead of an answer; a 403 is asked up to three times before it counts (one Cloudflare node
+can refuse a request that the next one lets through). A server abroad can get
 `Blocked` too when some databases place its IP in Russia: on our Aeza server in the Netherlands Patreon answers 403.
 
 ### IP reputation and DNS
@@ -106,8 +110,8 @@ After the legend the script prints a short verdict for each IP version:
 
 ```text
 Summary (IPv4)
-Works           Google Search, YouTube Premium, ChatGPT, Claude, Gemini, Copilot, Grok, Netflix, Disney+, Spotify
-Not available   Reddit
+Works           Google Search, ChatGPT, Claude, Gemini, Copilot, Grok, Prime Video, Spotify, Patreon, Snyk, Swagger, Graylog, Redis, Notion, Dell
+Not available   YouTube Premium, YouTube Music, Netflix (Originals only), Disney+, Reddit
 IP flagged as   Hosting (ipinfo), Hosting (ip-api), VPN (proxycheck)
 ```
 
@@ -120,7 +124,13 @@ When a check gets no answer, the row shows why:
 - `Blocked` — the service answered HTTP 403 (for Reddit: its "blocked by network security" page, typical for datacenter IPs);
 - `RateLimited` — HTTP 429, too many requests from this IP;
 - `Timeout` — no answer in time;
-- `N/A` — anything else (network error, changed API).
+- `N/A` — anything else: an error page, a changed API, a host that refuses the connection (ipapi.is, for one, blocks
+  an IP for a day after 30 requests) or has no address of this IP version.
+
+Rows that answer `Yes` / `No` (Reddit Guest Access, Spotify Signup, YouTube Premium and Music, Netflix Catalog,
+Google Search Captcha) say so only when the service really answered: an error page, a timeout or a failed connection
+leaves the cell empty with its reason (before 2026.12.01.5 some of them showed `Yes` or `No` then). Google Search Captcha
+is `Yes` when Google sends the IP to its `/sorry/` captcha page or answers 429.
 
 ### Faster
 
@@ -158,7 +168,8 @@ Compared to [Davoyan/ipregion@a85abbf](https://github.com/Davoyan/ipregion/blob/
 - **ipapi.co is excluded:** it answers `429 RateLimited` to datacenter IPs.
 - The legend counts only country codes, so `Yes`, `No`, `Blocked` and similar values never appear as "countries".
 - The temporary files are removed in every mode; dead code is gone.
-- [ShellCheck](https://www.shellcheck.net/) runs on every push (GitHub Actions).
+- GitHub Actions run [ShellCheck](https://www.shellcheck.net/) on every push and pull request that changes `ipregion.sh` and
+  check that `SCRIPT_VERSION` has the `YYYY.MM.DD.N` format and grows; a release tag must match it.
 
 ## What Davoyan's fork added
 
@@ -190,10 +201,12 @@ and the ASN comes from ipinfo.io instead of the IPQuality author's server (see [
 
 ## Dependencies
 
-- bash
+- bash 4 or newer (with 4.3 or newer the checks run in parallel)
 - curl
 - jq
 - `column`: util-linux, or bsdextrautils / bsdmainutils on Debian and Ubuntu
+- GNU grep (`grep -P`), sed and coreutils (`timeout`), as on any Linux
+- `ip` (iproute2), optional: without it IPv6 support is judged by the address lookups
 
 If something is missing, the script shows the exact install command and asks before running it.
 
@@ -204,7 +217,7 @@ In the **human-readable output**, the script also shows the **full country name*
 
 For manual lookup of codes, you can use the official ISO website: [https://www.iso.org/obp/ui/#search/code/](https://www.iso.org/obp/ui/#search/code/)
 
-### Common use cases
+## Common use cases
 
 ```bash
 # Options also work when running straight from GitHub
@@ -290,22 +303,29 @@ Examples:
   ipregion.sh -P 1                # Check services one by one
 ```
 
+### Exit codes
+
+- `0` — done, even if some services gave no answer;
+- `1` — an invalid option, no external IP address (no network, a dead proxy or interface), no temporary directory,
+  bash older than 4, or missing dependencies that were not installed;
+- `130` / `143` / `129` — interrupted with Ctrl-C / SIGTERM / a closed terminal (all background checks are stopped too).
+
 ## Privacy
 
-Every check is a request to someone else's service, so these services see the server's IP address (and a browser
-User-Agent). Nothing else is sent: no host name, files or settings, no results, no run counters, no uploaded reports.
+Every check is a request to someone else's service, so these services see the server's IP address (most requests carry a
+browser User-Agent, the others curl's own). Nothing else is sent: no host name, files or settings, no results, no run counters, no uploaded reports.
 
 Who sees the IP during a run:
 
 - the services being checked (Google, Netflix, ChatGPT, Reddit…) — that is the point of the check;
 - GeoIP and reputation databases (MaxMind, ipinfo, ip-api, proxycheck, Scamalytics…) — they get the address in the request;
-  ip-api.com, ipapi.is and ipquery.io have no IPv6, so they get the IPv6 address in a request sent over IPv4 and can link
-  the two addresses of the server;
+  ip-api.com, ipquery.io, proxycheck.io and scamalytics.com get the IPv6 address in a request sent over IPv4 (the first two
+  have no IPv6, the reputation rows go over IPv4 whenever there is an IPv4 address) and can link the two addresses of the server;
 - helpers: ident.me, ifconfig.me, ipify and icanhazip (external IP), edns.ip-api.com (DNS resolver),
   GitHub (update check, `--no-update-check` turns it off);
 - the DNS-over-HTTPS resolver: names are resolved via Cloudflare `1.1.1.1` (Quad9, OpenDNS or AdGuard if it is
-  unreachable), which sees the names the script looks up; with `-p` the proxy resolves them instead;
-- air-port-codes.com gets only an airport code.
+  unreachable, the system resolver if none of them answers), which sees the names the script looks up; with `-p` the proxy resolves them instead;
+- air-port-codes.com gets an airport code (and sees the server's IPv4 address, like every service).
 
 The ASN used to be looked up at ipinfo.check.place (the IPQuality author's server) with geoip.oxl.app as a fallback;
 now it is taken from the ipinfo.io answer the script requests anyway, so there is no third party in between.
@@ -323,7 +343,8 @@ GitHub caches files under `raw.githubusercontent.com/.../main/...` for up to 5 m
 the `main` link may still serve the previous version. Release links and links to a specific commit are never stale.
 
 While the services are checked, the script reads the version of the latest release (the first 2 KB of its `ipregion.sh`).
-If it is newer, the output ends with "A newer version is available" and the command to run it; JSON gets `latest_version`.
+If it is newer, the output ends with "A newer version is available" and the command to run it. JSON always carries
+`latest_version` (`null` if GitHub could not be reached).
 If GitHub is unreachable nothing is printed. `--no-update-check` turns this off.
 
 ## License

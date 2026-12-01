@@ -33,29 +33,32 @@ bash <(curl -fsSL https://raw.githubusercontent.com/XaksFlaX/ipregion-fixed/main
 
 ### Пример вывода
 
-VPS в Молдове, версия 2026.10.23.9 (IP-адреса, ASN и имя сервера скрыты):
+VPS в Молдове, версия 2026.12.01.5 (IP-адреса и ASN скрыты):
 
 ![Пример вывода ipregion-fixed](docs/example-output.png)
 
 Как читать:
 
-- **Блоки** — Google and YouTube, AI assistants, Video, Music, Social, (с версии 2026.10.23.13) Closed to Russia, Other,
+- **Блоки** — Google and YouTube, AI assistants, Video, Music, Social, Closed to Russia, Other,
   затем GeoIP-базы, CDN и репутация IP.
 - **Колонки** — одна и та же проверка по IPv4 и по IPv6. `N/A` в колонке IPv6 обычно значит, что у сервиса нет IPv6.
-  У ip-api.com, ipapi.is и ipquery.io его тоже нет, но они ищут любой адрес: про IPv6-адрес их спрашивают по IPv4.
+  У ip-api.com и ipquery.io его тоже нет, но они ищут любой адрес: про IPv6-адрес их спрашивают по IPv4
+  (кроме ipapi.is: бесплатно он принимает 30 запросов в сутки с одного IP, а потом блокирует IP на сутки).
 - **Коды стран** — где, по мнению сервиса, находится IP. Здесь мнения разошлись: примерно половина видит Молдову (`MD`), половина — Румынию (`RO`).
 - **YouTube Premium / Music `No`** — Google видит Молдову, а там они не предоставляются.
-- **ChatGPT / Claude / Gemini / Copilot Access `Yes`** — все четыре работают с этого IP.
+- **ChatGPT / Claude / Gemini / Copilot Access `Yes`** — все четыре работают с этого IP; сами ChatGPT, Gemini и Copilot
+  видят Молдову.
 - **Netflix Catalog `Originals only`** — Netflix показывает здесь только свои сериалы.
 - **Disney+ `No`** — Disney отказывает этому IP («Forbidden location»).
 - **Reddit `Blocked`** — Reddit блокирует этот IP (обычно так с IP хостеров); Guest Access `No` — не открывается даже сайт.
-- **Второй блок** — GeoIP-базы; **YouTube/Netflix CDN** — страна узла, с которого отдаётся видео.
+- **Второй блок** — GeoIP-базы; **CDN** — страна и код аэропорта узла, с которого отдаётся видео.
+  У ipapi.is здесь `N/A`: он заблокировал этот IP на сутки после 30 запросов (см. [Причина вместо N/A](#причина-вместо-na)).
 - **[Блок сети](#репутация-ip-и-dns)** — все три источника видят адрес хостера, а proxycheck ещё и считает его VPN;
   DNS-резолвер — Google в Германии (проверяется один раз, поэтому в колонке IPv6 — `same as IPv4`).
 - **Legend** — доля сервисов, которые видят каждую страну; считаются только коды стран.
 - **[Итог](#итог)** — что работает и что нет, по каждому протоколу. Здесь видны два вида отказов: YouTube Premium и Music —
   из-за страны (Google видит Молдову), Netflix, Disney+ и Reddit — из-за того, что адрес хостерский и помечен как VPN.
-  По IPv6 Reddit и Prime Video — `Not checked`: у них нет IPv6.
+  По IPv6 Prime Video, Reddit, Swagger, Redis и Dell — `Not checked`: у них нет IPv6.
 
 ## Что нового в этом форке
 
@@ -89,7 +92,8 @@ Disney+ — с тем же запросом, Gemini — с той же идее�
 Сервисы, которые сами закрылись для России (из списка геоблока [vernette/censorcheck](https://github.com/vernette/censorcheck)):
 Patreon, Snyk, Swagger, Graylog, Redis, Notion и Dell. Каждый проверен из России, Нидерландов и Германии и оставлен, только если
 России он отвечает HTTP 403, а остальным — нет. `Yes` — сайт открывается, `Blocked` — 403 для этого IP, `Captcha` — вместо ответа
-проверка Cloudflare на робота («Just a moment...»); при 403 запрос повторяется ещё раз, прежде чем считаться блокировкой. Сервер за границей
+проверка Cloudflare на робота («Just a moment...»); при 403 запрос повторяется до трёх раз, прежде чем считаться блокировкой
+(один узел Cloudflare может отказать там, где следующий пропустит). Сервер за границей
 тоже может получить `Blocked`, если какие-то базы считают его IP российским: на нашем сервере Aeza в Нидерландах Patreon отвечает 403.
 
 ### Репутация IP и DNS
@@ -111,8 +115,8 @@ Patreon, Snyk, Swagger, Graylog, Redis, Notion и Dell. Каждый прове�
 
 ```text
 Summary (IPv4)
-Works           Google Search, YouTube Premium, ChatGPT, Claude, Gemini, Copilot, Grok, Netflix, Disney+, Spotify
-Not available   Reddit
+Works           Google Search, ChatGPT, Claude, Gemini, Copilot, Grok, Prime Video, Spotify, Patreon, Snyk, Swagger, Graylog, Redis, Notion, Dell
+Not available   YouTube Premium, YouTube Music, Netflix (Originals only), Disney+, Reddit
 IP flagged as   Hosting (ipinfo), Hosting (ip-api), VPN (proxycheck)
 ```
 
@@ -126,7 +130,13 @@ IP flagged as   Hosting (ipinfo), Hosting (ip-api), VPN (proxycheck)
 - `Blocked` — сервис ответил HTTP 403 (у Reddit это его страница «blocked by network security», обычная для IP дата-центров);
 - `RateLimited` — HTTP 429, с этого IP слишком много запросов;
 - `Timeout` — ответа не дождались;
-- `N/A` — всё остальное (сетевая ошибка, сервис поменял API).
+- `N/A` — всё остальное: страница ошибки, сервис поменял API, сервис отвергает соединение (так, например, ipapi.is
+  блокирует IP на сутки после 30 запросов) или у него нет адреса этой версии IP.
+
+Строки с ответом `Yes` / `No` (Reddit Guest Access, Spotify Signup, YouTube Premium и Music, Netflix Catalog,
+Google Search Captcha) отвечают так, только если сервис действительно ответил: при странице ошибки, таймауте или
+неудачном соединении ячейка пустая и в ней причина (до 2026.12.01.5 некоторые из них показывали тогда `Yes` или `No`).
+Google Search Captcha — `Yes`, когда Google отправляет IP на свою страницу капчи `/sorry/` или отвечает 429.
 
 ### Быстрее
 
@@ -164,7 +174,8 @@ IP flagged as   Hosting (ipinfo), Hosting (ip-api), VPN (proxycheck)
 - **ipapi.co исключён:** IP дата-центров он отвечает `429 RateLimited`.
 - В легенде считаются только коды стран, так что `Yes`, `No`, `Blocked` и подобные значения не попадают в «страны».
 - Временные файлы удаляются в любом режиме, мёртвый код убран.
-- При каждом пуше скрипт проверяется [ShellCheck](https://www.shellcheck.net/) (GitHub Actions).
+- При каждом пуше и пул-реквесте с изменением `ipregion.sh` GitHub Actions запускают [ShellCheck](https://www.shellcheck.net/)
+  и проверяют, что `SCRIPT_VERSION` в формате `ГГГГ.ММ.ДД.N` и выросла; тег релиза должен с ней совпадать.
 
 ## Что добавил форк Davoyan
 
@@ -195,10 +206,12 @@ IP flagged as   Hosting (ipinfo), Hosting (ip-api), VPN (proxycheck)
 
 ## Что нужно для работы
 
-- bash
+- bash 4 или новее (с 4.3 проверки идут параллельно)
 - curl
 - jq
 - `column`: из util-linux, а в Debian и Ubuntu — из bsdextrautils или bsdmainutils
+- GNU grep (`grep -P`), sed и coreutils (`timeout`), как в любом Linux
+- `ip` (iproute2), необязательно: без него поддержку IPv6 определяют сами запросы внешнего адреса
 
 Если чего-то не хватает, скрипт покажет точную команду установки и спросит, выполнить ли её.
 
@@ -209,7 +222,7 @@ IP flagged as   Hosting (ipinfo), Hosting (ip-api), VPN (proxycheck)
 
 Код можно проверить на сайте ISO: [https://www.iso.org/obp/ui/#search/code/](https://www.iso.org/obp/ui/#search/code/)
 
-### Примеры
+## Примеры
 
 ```bash
 # Опции работают и при запуске прямо с GitHub
@@ -279,22 +292,30 @@ Options:
       --no-update-check  Не проверять на GitHub, вышла ли новая версия
 ```
 
+### Коды выхода
+
+- `0` — готово, даже если какие-то сервисы не ответили;
+- `1` — неверная опция, не удалось узнать внешний IP (нет сети, не работает прокси или интерфейс) или создать временную папку,
+  bash старше 4 или не хватает зависимостей, которые не стали ставить;
+- `130` / `143` / `129` — прервано через Ctrl-C / SIGTERM / закрытие терминала (фоновые проверки тоже останавливаются).
+
 ## Приватность
 
-Каждая проверка — это запрос к чужому сервису, поэтому эти сервисы видят IP-адрес сервера (и User-Agent браузера).
+Каждая проверка — это запрос к чужому сервису, поэтому эти сервисы видят IP-адрес сервера (большинство запросов
+идёт с User-Agent браузера, остальные — с User-Agent curl).
 Больше ничего не отправляется: ни имя сервера, ни файлы и настройки, ни результаты; нет счётчиков запусков и выгрузки отчётов.
 
 Кто видит IP при запуске:
 
 - проверяемые сервисы (Google, Netflix, ChatGPT, Reddit…) — в этом и смысл проверки;
 - GeoIP-базы и базы репутации (MaxMind, ipinfo, ip-api, proxycheck, Scamalytics…) — получают адрес в запросе;
-  у ip-api.com, ipapi.is и ipquery.io нет IPv6, поэтому IPv6-адрес они получают в запросе по IPv4 и могут связать
-  оба адреса сервера;
+  ip-api.com, ipquery.io, proxycheck.io и scamalytics.com получают IPv6-адрес в запросе по IPv4 (у первых двух нет IPv6,
+  а строки репутации идут по IPv4, когда IPv4-адрес есть) и могут связать оба адреса сервера;
 - служебные: ident.me, ifconfig.me, ipify и icanhazip (внешний IP), edns.ip-api.com (DNS-резолвер),
   GitHub (проверка новой версии, отключается `--no-update-check`);
 - DNS-резолвер (DNS-over-HTTPS): имена резолвятся через Cloudflare `1.1.1.1` (если он недоступен — через Quad9, OpenDNS
-  или AdGuard), и он видит, какие имена ищет скрипт; с `-p` имена резолвит прокси;
-- air-port-codes.com получает только код аэропорта.
+  или AdGuard, а если не ответил ни один — через системный резолвер), и он видит, какие имена ищет скрипт; с `-p` имена резолвит прокси;
+- air-port-codes.com получает код аэропорта (и, как любой сервис, видит IPv4-адрес сервера).
 
 Раньше ASN запрашивался у ipinfo.check.place (сервер автора IPQuality), а запасным был geoip.oxl.app; теперь он берётся
 из ответа ipinfo.io, который скрипт и так получает, без посредников. С `-p` все запросы идут через прокси,
@@ -312,7 +333,8 @@ GitHub кэширует файлы по ссылкам `raw.githubusercontent.co
 ссылка на `main` может ещё отдавать прошлую версию. Ссылки на релиз и на конкретный коммит всегда актуальны.
 
 Пока идут проверки, скрипт узнаёт номер последнего релиза (читает первые 2 КБ его `ipregion.sh`).
-Если он новее, в конце вывода появится «A newer version is available» и команда для запуска, а в JSON — поле `latest_version`.
+Если он новее, в конце вывода появится «A newer version is available» и команда для запуска. В JSON поле `latest_version`
+есть всегда (`null`, если GitHub не ответил).
 Если GitHub недоступен, скрипт ничего не пишет. Отключить: `--no-update-check`.
 
 ## Лицензия
