@@ -4,7 +4,7 @@
 shopt -s extglob
 
 # YYYY.MM.DD.N, N = change of the day. Bump on every change of this file (CI checks it)
-SCRIPT_VERSION="2026.12.01.2"
+SCRIPT_VERSION="2026.12.01.3"
 SCRIPT_URL="https://github.com/XaksFlaX/ipregion-fixed"
 DEPENDENCIES=("jq" "curl" "util-linux")
 USER_AGENT="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
@@ -348,6 +348,95 @@ declare -A COUNTRY_NAMES=(
   [WW]="Worldwide"
 )
 
+# ISO 3166 alpha-3 -> alpha-2 for the codes of COUNTRY_NAMES (plus CLDR's XKK for Kosovo): Gemini reports
+# its country as an alpha-3 code. Derived from Unicode CLDR 49 (codeMappings), Copyright © 2001–2026
+# Unicode, Inc., Unicode License V3: https://github.com/XaksFlaX/ipregion-fixed/blob/main/NOTICE-UNICODE
+declare -A COUNTRY_ALPHA3=()
+for _pair in \
+  ABW:AW AFG:AF AGO:AO AIA:AI ALA:AX ALB:AL AND:AD ARE:AE ARG:AR ARM:AM ASM:AS ATA:AQ ATF:TF \
+  ATG:AG AUS:AU AUT:AT AZE:AZ BDI:BI BEL:BE BEN:BJ BES:BQ BFA:BF BGD:BD BGR:BG BHR:BH BHS:BS \
+  BIH:BA BLM:BL BLR:BY BLZ:BZ BMU:BM BOL:BO BRA:BR BRB:BB BRN:BN BTN:BT BVT:BV BWA:BW CAF:CF \
+  CAN:CA CCK:CC CHE:CH CHL:CL CHN:CN CIV:CI CMR:CM COD:CD COG:CG COK:CK COL:CO COM:KM CPV:CV \
+  CRI:CR CUB:CU CUW:CW CXR:CX CYM:KY CYP:CY CZE:CZ DEU:DE DJI:DJ DMA:DM DNK:DK DOM:DO DZA:DZ \
+  ECU:EC EGY:EG ERI:ER ESH:EH ESP:ES EST:EE ETH:ET FIN:FI FJI:FJ FLK:FK FRA:FR FRO:FO FSM:FM \
+  GAB:GA GBR:GB GEO:GE GGY:GG GHA:GH GIB:GI GIN:GN GLP:GP GMB:GM GNB:GW GNQ:GQ GRC:GR GRD:GD \
+  GRL:GL GTM:GT GUF:GF GUM:GU GUY:GY HKG:HK HMD:HM HND:HN HRV:HR HTI:HT HUN:HU IDN:ID IMN:IM \
+  IND:IN IOT:IO IRL:IE IRN:IR IRQ:IQ ISL:IS ISR:IL ITA:IT JAM:JM JEY:JE JOR:JO JPN:JP KAZ:KZ \
+  KEN:KE KGZ:KG KHM:KH KIR:KI KNA:KN KOR:KR KWT:KW LAO:LA LBN:LB LBR:LR LBY:LY LCA:LC LIE:LI \
+  LKA:LK LSO:LS LTU:LT LUX:LU LVA:LV MAC:MO MAF:MF MAR:MA MCO:MC MDA:MD MDG:MG MDV:MV MEX:MX \
+  MHL:MH MKD:MK MLI:ML MLT:MT MMR:MM MNE:ME MNG:MN MNP:MP MOZ:MZ MRT:MR MSR:MS MTQ:MQ MUS:MU \
+  MWI:MW MYS:MY MYT:YT NAM:NA NCL:NC NER:NE NFK:NF NGA:NG NIC:NI NIU:NU NLD:NL NOR:NO NPL:NP \
+  NRU:NR NZL:NZ OMN:OM PAK:PK PAN:PA PCN:PN PER:PE PHL:PH PLW:PW PNG:PG POL:PL PRI:PR PRK:KP \
+  PRT:PT PRY:PY PSE:PS PYF:PF QAT:QA REU:RE ROU:RO RUS:RU RWA:RW SAU:SA SDN:SD SEN:SN SGP:SG \
+  SGS:GS SHN:SH SJM:SJ SLB:SB SLE:SL SLV:SV SMR:SM SOM:SO SPM:PM SRB:RS SSD:SS STP:ST SUR:SR \
+  SVK:SK SVN:SI SWE:SE SWZ:SZ SXM:SX SYC:SC SYR:SY TCA:TC TCD:TD TGO:TG THA:TH TJK:TJ TKL:TK \
+  TKM:TM TLS:TL TON:TO TTO:TT TUN:TN TUR:TR TUV:TV TWN:TW TZA:TZ UGA:UG UKR:UA UMI:UM URY:UY \
+  USA:US UZB:UZ VAT:VA VCT:VC VEN:VE VGB:VG VIR:VI VNM:VN VUT:VU WLF:WF WSM:WS XKK:XK YEM:YE \
+  ZAF:ZA ZMB:ZM ZWE:ZW \
+  ; do
+  COUNTRY_ALPHA3[${_pair%%:*}]=${_pair#*:}
+done
+unset _pair
+
+# English names that Google uses (as Unicode CLDR 49 does) where COUNTRY_NAMES has another form,
+# for country names read from pages (Google Play). Copyright © 2001–2026 Unicode, Inc., see NOTICE-UNICODE
+declare -A COUNTRY_ALIASES=(
+  [BN]="Brunei"
+  [CV]="Cape Verde"
+  [CG]="Congo - Brazzaville"
+  [CD]="Congo - Kinshasa"
+  [CI]="Côte d’Ivoire"
+  [CZ]="Czechia"
+  [FK]="Falkland Islands"
+  [TF]="French Southern and Antarctic Lands"
+  [HK]="Hong Kong SAR China"
+  [KP]="North Korea"
+  [KR]="South Korea"
+  [MO]="Macao SAR China"
+  [FM]="Micronesia"
+  [MM]="Myanmar (Burma)"
+  [PS]="Palestinian Territories"
+  [PN]="Pitcairn Islands"
+  [SH]="St. Helena, Ascension & Tristan da Cunha"
+  [MF]="St. Martin"
+  [VC]="St. Vincent & Grenadines"
+  [SX]="Sint Maarten"
+  [GS]="South Georgia & South Sandwich Islands"
+  [UM]="U.S. Outlying Islands"
+  [VG]="British Virgin Islands"
+  [VI]="U.S. Virgin Islands"
+)
+
+# A country name in one comparable form: lower case, "&amp;"/"&" -> "and", "St." -> "saint",
+# "&#39;" and a typographic apostrophe -> "'", no leading "the", single spaces. The result is in REPLY
+normalize_country_name() {
+  local n="${1,,}" apostrophe="'" IFS=$' \t\n\r'
+  local -a words
+  # "&amp;" straight to "and": in bash 5.2 an "&" in the replacement would mean the matched text
+  n="${n//&amp;/ and }"
+  n="${n//&#39;/$apostrophe}"
+  n="${n//&/ and }"
+  n="${n//’/$apostrophe}"
+  n="${n//st. /saint }"
+  # Words joined by single spaces. Not ${n//+([[:space:]])/ }: that extglob takes cubic time on a
+  # long answer (a 1000-character string took 9 s)
+  read -r -d '' -a words <<<"$n"
+  n="${words[*]}"
+  n="${n#the }"
+  REPLY="$n"
+}
+
+# Normalized name -> code, from COUNTRY_NAMES, the Gemini spellings and COUNTRY_ALIASES
+declare -A COUNTRY_BY_NAME=()
+for _code in "${!COUNTRY_NAMES[@]}"; do
+  for _name in "${COUNTRY_NAMES[$_code]}" "${GEMINI_REGION_NAMES[$_code]:-}" "${COUNTRY_ALIASES[$_code]:-}"; do
+    [[ -n "$_name" ]] || continue
+    normalize_country_name "$_name"
+    COUNTRY_BY_NAME[$REPLY]="$_code"
+  done
+done
+unset _code _name
+
 declare -A PRIMARY_SERVICES=(
   [MAXMIND]="maxmind.com|geoip.maxmind.com|/geoip/v2.1/city/me"
   [RIPE]="rdap.db.ripe.net|rdap.db.ripe.net|/ip/{ip}"
@@ -412,7 +501,9 @@ declare -A CUSTOM_SERVICES=(
   [CHATGPT]="ChatGPT"
   [CHATGPT_ACCESS]="ChatGPT Access"
   [CLAUDE_ACCESS]="Claude Access"
+  [GEMINI]="Gemini"
   [GEMINI_ACCESS]="Gemini Access"
+  [COPILOT]="Copilot"
   [COPILOT_ACCESS]="Copilot Access"
   [GROK_ACCESS]="Grok Access"
   [NETFLIX]="Netflix"
@@ -445,7 +536,7 @@ declare -A CUSTOM_SERVICES=(
 # comes from here, the titles are printed above each block
 CUSTOM_SECTIONS=(
   "Google and YouTube|GOOGLE GOOGLE_SEARCH_CAPTCHA YOUTUBE YOUTUBE_PREMIUM YOUTUBE_MUSIC"
-  "AI assistants|CHATGPT CHATGPT_ACCESS CLAUDE_ACCESS GEMINI_ACCESS COPILOT_ACCESS GROK_ACCESS"
+  "AI assistants|CHATGPT CHATGPT_ACCESS CLAUDE_ACCESS GEMINI GEMINI_ACCESS COPILOT COPILOT_ACCESS GROK_ACCESS"
   "Video|NETFLIX NETFLIX_CATALOG DISNEY_PLUS AMAZON_PRIME TWITCH TIKTOK"
   "Music|SPOTIFY SPOTIFY_SIGNUP DEEZER"
   "Social|REDDIT REDDIT_GUEST_ACCESS"
@@ -473,7 +564,9 @@ declare -A CUSTOM_SERVICES_HANDLERS=(
   [CHATGPT]="lookup_chatgpt"
   [CHATGPT_ACCESS]="lookup_chatgpt_access"
   [CLAUDE_ACCESS]="lookup_claude_access"
+  [GEMINI]="lookup_gemini"
   [GEMINI_ACCESS]="lookup_gemini_access"
+  [COPILOT]="lookup_copilot"
   [COPILOT_ACCESS]="lookup_copilot_access"
   [GROK_ACCESS]="lookup_grok_access"
   [NETFLIX]="lookup_netflix"
@@ -1400,17 +1493,9 @@ process_response() {
 }
 
 country_code_by_name() {
-  local name="${1,,}"
-  local code
-
-  name="${name#the }"
-
-  for code in "${!COUNTRY_NAMES[@]}"; do
-    if [[ "${COUNTRY_NAMES[$code],,}" == "$name" ]]; then
-      echo "$code"
-      return
-    fi
-  done
+  [[ -n "$1" ]] || return
+  normalize_country_name "$1"
+  [[ -n "$REPLY" ]] && echo "${COUNTRY_BY_NAME[$REPLY]:-}"
 }
 
 set_spinner_text() {
@@ -2089,23 +2174,6 @@ lookup_2ip() {
   process_json "$response" ".code"
 }
 
-get_country_code() {
-    local country="$1"
-    local json
-
-    json=$(make_request GET "https://restcountries.com/v3.1/all?fields=name,cca2")
-    if [[ -z "$json" ]] || ! grep -q '"name"' <<<"$json"; then
-        echo ""
-        return
-    fi
-
-    jq -r --arg COUNTRY "$country" '
-        .[]
-        | select(.name.common | ascii_downcase == ($COUNTRY | ascii_downcase))
-        | .cca2
-    ' <<<"$json"
-}
-
 lookup_google() {
   local ip_version="$1"
   local sed_filter='s/.*"[a-z]\{2\}_\([A-Z]\{2\}\)".*/\1/p'
@@ -2140,9 +2208,11 @@ lookup_google() {
       --header 'upgrade-insecure-requests: 1' \
       | grep -oP '<div class="yVZQTb">\K[^<(]+')
 
-	country=$(echo "$country" | xargs)  # убираем пробелы
+	# The first name only; spaces are trimmed by country_code_by_name (xargs failed on an apostrophe)
+	country="${country%%$'\n'*}"
 	if [[ -n "$country" ]]; then
-		result=$(get_country_code "$country")
+		# A country name ("Germany"): looked up in COUNTRY_BY_NAME (restcountries.com closed its v3.1 API)
+		result=$(country_code_by_name "$country")
 	fi  
   fi
 
@@ -2525,13 +2595,33 @@ lookup_amazon_prime() {
   fi
 }
 
-# Gemini: the country Google sees, looked up in Google's list of regions where the Gemini API
-# is available (the approach of vernette/ipregion). Names are compared word by word
+# Gemini: the country the Gemini app itself sees. Its page data carries it as an alpha-3 code
+# right after ',2,1,200,', e.g. ',2,1,200,"DEU",null' (the pattern oneclickvirt/UnlockTests and
+# lmc999/RegionRestrictionCheck look for)
+lookup_gemini() {
+  local ip_version="$1"
+  local response
+  local pattern=',2,1,200,"([A-Z]{3})"'
+
+  response=$(make_request GET "https://gemini.google.com/" --follow --ip-version "$ip_version" \
+    --user-agent "$USER_AGENT" --header "Accept-Language: en-US,en;q=0.9")
+
+  if [[ "$response" =~ $pattern ]]; then
+    echo "${COUNTRY_ALPHA3[${BASH_REMATCH[1]}]:-}"
+  fi
+}
+
+# Gemini Access: the country Gemini sees (the one Google sees if the Gemini page gives none), looked
+# up in Google's list of regions where the Gemini API is available (the approach of vernette/ipregion).
+# Names are compared word by word
 lookup_gemini_access() {
   local ip_version="$1"
   local country name regions
 
-  country=$(lookup_google "$ip_version")
+  country=$(lookup_gemini "$ip_version")
+  if [[ ! "$country" =~ ^[A-Z]{2}$ ]]; then
+    country=$(lookup_google "$ip_version")
+  fi
   if [[ ! "$country" =~ ^[A-Z]{2}$ ]]; then
     return
   fi
@@ -2547,6 +2637,25 @@ lookup_gemini_access() {
     print_value_or_colored "Yes" "SERVICE"
   else
     print_value_or_colored "No" "HEART"
+  fi
+}
+
+# Copilot: the region its API reports to an anonymous visitor. Where Copilot is banned the same
+# Cloudflare answers 403 "error code: 1009" (see below), and the row shows Blocked
+lookup_copilot() {
+  local ip_version="$1"
+  local response region
+
+  response=$(make_request GET "https://copilot.microsoft.com/c/api/user?api-version=2" \
+    --ip-version "$ip_version" --user-agent "$USER_AGENT")
+
+  if is_valid_json "$response"; then
+    # .regionCode? : an array or a string in place of the object gives nothing instead of a jq error
+    region=$(process_json "$response" '.regionCode? // empty | strings')
+    # Only real country codes, as for Bing: not WW/EU and not codes COUNTRY_NAMES does not know
+    if [[ "$region" =~ ^[A-Z]{2}$ && "$region" != "WW" && "$region" != "EU" && -n "${COUNTRY_NAMES[$region]+x}" ]]; then
+      echo "$region"
+    fi
   fi
 }
 

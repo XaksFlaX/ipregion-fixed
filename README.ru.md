@@ -67,12 +67,16 @@ VPS в Молдове, версия 2026.10.23.9 (IP-адреса, ASN и имя
 | Claude Access | `Yes` / `No` | API Anthropic без ключа отвечает `401` в поддерживаемых странах и `403 Request not allowed` в остальных |
 | Netflix Catalog | `Full` / `Originals only` | открываются два лицензионных тайтла; если обоих нет, а контрольный открывается, Netflix показывает только свои сериалы (так бывает в некоторых странах и для IP, которые он считает прокси) |
 | Disney+ | страна / `No` | регистрация устройства Disney+ сообщает, поддерживается ли регион и какую страну видит сервис; `No` и тогда, когда Disney отказывает этому IP с ошибкой «Forbidden location» (так бывает с IP хостеров даже в странах, где Disney+ работает) |
-
-| Gemini Access | `Yes` / `No` | страна, которую видит Google, ищется в официальном [списке регионов, где доступен Gemini API](https://aistudio.google.com/docs/available-regions) (скачивается при каждом запуске) |
+| Gemini Access | `Yes` / `No` | страна, которую видит Gemini (с той же страницы, что и для строки `Gemini`, запрошенной ещё раз; если Gemini её не сообщил — та, что видит Google), ищется в официальном [списке регионов, где доступен Gemini API](https://aistudio.google.com/docs/available-regions) (скачивается при каждом запуске) |
 | Copilot Access | `Yes` / `No` | `copilot.microsoft.com` стоит за Cloudflare, который отвечает `error code: 1009` («доступ из страны запрещён») там, где Copilot не работает; в остальных странах перенаправляет на `copilot.com` |
 | Grok Access | `Yes` / `No` | API xAI без ключа отвечает `401` там, где Grok работает, и `403` «This service is not available in your region.» в остальных странах |
 
-Disney+ и Gemini взяты из [оригинального скрипта](https://github.com/vernette/ipregion/) (в форке Davoyan обе проверки убрали):
+Строки `Gemini` и `Copilot` показывают страну, которую видит сам сервис. Gemini: в данных страницы `gemini.google.com`
+она записана трёхбуквенным кодом ISO (`DEU`), который встроенная таблица из Unicode CLDR превращает в `DE` (этот же шаблон
+ищут oneclickvirt/UnlockTests и lmc999/RegionRestrictionCheck). Copilot: регион,
+который `copilot.microsoft.com/c/api/user` сообщает анонимному посетителю (`regionCode`); там, где Copilot запрещён, строка — `Blocked`.
+
+Disney+ и Gemini Access взяты из [оригинального скрипта](https://github.com/vernette/ipregion/) (в форке Davoyan обе проверки убрали):
 Disney+ — с тем же запросом, Gemini — с той же идеей (список регионов Google, сравнение названий по словам), но без скачивания
 словаря названий CLDR. Ещё из оригинала: две GeoIP-базы (ip2location.io, ifconfig.co), `Cloudflare CDN`
 (дата-центр Cloudflare, который обслуживает этот IP, например `DE (FRA)`; если `speed.cloudflare.com/meta` не сообщает
@@ -152,7 +156,9 @@ IP flagged as   Hosting (ipinfo), Hosting (ip-api), VPN (proxycheck)
   `bsdextrautils`/`bsdmainutils` вместо переустановки `util-linux`, а на Arch — `pacman -S --needed` вместо частичного обновления `-Syy`.
 - **Внешний IP подтверждают два разных сервиса** (`ifconfig.me` был в списке дважды, второй заменён на `icanhazip.com`).
 - **Исправлены проверки:** определение блокировки в Amazon Prime, запрос к 2ip.io, ipapi.is (API теперь отдаёт только название страны),
-  коды рынков Bing вроде `XL` и `WW` (вместо них берётся страна из login.live.com), имена узлов YouTube CDN вида `tzfraa-cd`; неизвестный код аэропорта больше не выводится как `null`.
+  коды рынков Bing вроде `XL` и `WW` (вместо них берётся страна из login.live.com), имена узлов YouTube CDN вида `tzfraa-cd`; неизвестный код аэропорта больше не выводится как `null`;
+  последний запасной вариант строки Google (название страны в Google Play) сопоставляется локально: restcountries.com закрыл API v3.1
+  (понимаются и написания Google вроде `South Korea`, `Czechia` или `Bosnia &amp; Herzegovina`).
 - **Reddit показывает `Blocked`** вместо пустого значения, когда отвечает страницей блокировки. С домашних IP показывает страну.
 - **ipapi.co исключён:** IP дата-центров он отвечает `429 RateLimited`.
 - В легенде считаются только коды стран, так что `Yes`, `No`, `Blocked` и подобные значения не попадают в «страны».
@@ -287,7 +293,7 @@ Options:
   GitHub (проверка новой версии, отключается `--no-update-check`);
 - DNS-резолвер (DNS-over-HTTPS): имена резолвятся через Cloudflare `1.1.1.1` (если он недоступен — через Quad9, OpenDNS
   или AdGuard), и он видит, какие имена ищет скрипт; с `-p` имена резолвит прокси;
-- air-port-codes.com получает только код аэропорта, restcountries.com — только название страны.
+- air-port-codes.com получает только код аэропорта.
 
 Раньше ASN запрашивался у ipinfo.check.place (сервер автора IPQuality), а запасным был geoip.oxl.app; теперь он берётся
 из ответа ipinfo.io, который скрипт и так получает, без посредников. С `-p` все запросы идут через прокси,
@@ -311,3 +317,7 @@ GitHub кэширует файлы по ссылкам `raw.githubusercontent.co
 ## Лицензия
 
 MIT, см. [LICENSE](LICENSE). Авторские права на исходный скрипт: Nikita Skryabin (vernette).
+
+Таблица трёхбуквенных кодов ISO 3166 (и код CLDR `XKK` для Косово) и английские варианты названий стран в `ipregion.sh`
+получены из данных Unicode CLDR, Copyright © 2001–2026 Unicode, Inc., по лицензии Unicode License V3: см.
+[NOTICE-UNICODE](NOTICE-UNICODE).
