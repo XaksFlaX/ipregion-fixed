@@ -4,7 +4,7 @@
 shopt -s extglob
 
 # YYYY.MM.DD.N, N = change of the day. Bump on every change of this file (CI checks it)
-SCRIPT_VERSION="2026.12.01.1"
+SCRIPT_VERSION="2026.12.01.2"
 SCRIPT_URL="https://github.com/XaksFlaX/ipregion-fixed"
 DEPENDENCIES=("jq" "curl" "util-linux")
 USER_AGENT="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
@@ -559,9 +559,13 @@ IDENTITY_SERVICES=(
   "icanhazip.com"
 )
 
-# Services asked about the IPv6 address over IPv4. Empty since ipinfo.io moved to ipinfo_widget,
-# which asks v6.ipinfo.io over IPv6 instead
-IPV6_OVER_IPV4_SERVICES=()
+# Services asked about the IPv6 address over IPv4: their API hosts have no IPv6, but they look up
+# any address given in the URL (ipinfo.io left this list for ipinfo_widget, which asks v6.ipinfo.io)
+IPV6_OVER_IPV4_SERVICES=(
+  "IPAPI_COM"
+  "IPAPI_IS"
+  "IPQUERY_IO"
+)
 
 color() {
   local color_name="$1"
@@ -1065,7 +1069,8 @@ get_iata_location() {
     --data "$payload" \
     --ip-version 4)
 
-  process_json "$response" ".airport.country.iso"
+  # An unknown code gets {"status":false,"airport":null}: nothing instead of "null"
+  process_json "$response" ".airport.country.iso // empty"
 }
 
 is_ipv6_over_ipv4_service() {
@@ -2847,15 +2852,16 @@ lookup_youtube_cdn() {
   response=$(make_request GET "https://redirector.googlevideo.com/report_mapping?di=no" --ip-version "$ip_version")
   name=$(awk 'NR == 1 {print $3}' <<<"$response")
 
-  # Mapping names seen: "fra16s69", "waw40s03" (IATA + digits) and "tzfraa-cd" (tz + IATA + letter)
-  if [[ "$name" =~ (^|-)([a-z]{3})[0-9] ]]; then
-    iata="${BASH_REMATCH[2]}"
-  elif [[ "$name" =~ ^tz([a-z]{3}) ]]; then
-    iata="${BASH_REMATCH[1]}"
-  else
-    log "$LOG_WARN" "YouTube CDN: unknown mapping name '$name'"
+  # Node names: Google Global Cache "tzfraa-cd" (two letters + IATA + letter, the pattern of
+  # vernette/ipregion) is checked first, so that "tzfraa-abc1" is not read as ABC; then Google's own
+  # "fra16s69" and ISP nodes like "isp-fra1" or "isp-name-fra1" (IATA + digit at the start or after "-")
+  if [[ "$name" =~ ^[a-z]{2}([a-z]{3})[a-z]-[a-z0-9]+$ ]]; then
+    iata="${BASH_REMATCH[1]^^}"
+  elif [[ "$name" =~ (^|-)([a-z]{3})[0-9] ]]; then
+    iata="${BASH_REMATCH[2]^^}"
+  elif [[ -n "$name" ]]; then
+    log "$LOG_WARN" "YouTube CDN: unknown node name '$name'"
   fi
-  iata=${iata^^}
 
   if [[ -z "$iata" ]]; then
     echo ""
@@ -2863,20 +2869,35 @@ lookup_youtube_cdn() {
   fi
 
   location=$(get_iata_location "$iata")
-  echo "$location"
+  if [[ -n "$location" ]]; then
+    echo "$location ($iata)"
+  else
+    echo "$iata"
+  fi
 }
 
 lookup_netflix_cdn() {
   local ip_version="$1"
-  local response
+  local response country url iata=""
 
-  # TODO: Make contant
   response=$(make_request GET "https://api.fast.com/netflix/speedtest/v2?https=true&token=YXNkZmFzZGxmbnNkYWZoYXNkZmhrYWxm&urlCount=1" --ip-version "$ip_version")
 
-  if is_valid_json "$response"; then
-    process_json "$response" ".targets[0].location.country"
-  else
+  if ! is_valid_json "$response"; then
     echo ""
+    return
+  fi
+
+  country=$(process_json "$response" ".targets[0].location.country // empty")
+  # The node's airport code is in its address: "https://ipv4-c176-fra002-ix.1.oca.nflxvideo.net/..."
+  url=$(process_json "$response" ".targets[0].url // empty")
+  if [[ "$url" =~ ^https://ipv[46]-[a-z0-9]+-([a-z]{3})[0-9]+[a-z0-9-]*\. ]]; then
+    iata="${BASH_REMATCH[1]^^}"
+  fi
+
+  if [[ -n "$country" && -n "$iata" ]]; then
+    echo "$country ($iata)"
+  else
+    echo "$country"
   fi
 }
 

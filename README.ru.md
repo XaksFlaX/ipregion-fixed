@@ -42,6 +42,7 @@ VPS в Молдове, версия 2026.10.23.9 (IP-адреса, ASN и имя
 - **Блоки** — Google and YouTube, AI assistants, Video, Music, Social, (с версии 2026.10.23.13) Closed to Russia, Other,
   затем GeoIP-базы, CDN и репутация IP.
 - **Колонки** — одна и та же проверка по IPv4 и по IPv6. `N/A` в колонке IPv6 обычно значит, что у сервиса нет IPv6.
+  У ip-api.com, ipapi.is и ipquery.io его тоже нет, но они ищут любой адрес: про IPv6-адрес их спрашивают по IPv4.
 - **Коды стран** — где, по мнению сервиса, находится IP. Здесь мнения разошлись: примерно половина видит Молдову (`MD`), половина — Румынию (`RO`).
 - **YouTube Premium / Music `No`** — Google видит Молдову, а там они не предоставляются.
 - **ChatGPT / Claude / Gemini / Copilot Access `Yes`** — все четыре работают с этого IP.
@@ -133,7 +134,9 @@ IP flagged as   Hosting (ipinfo), Hosting (ip-api), VPN (proxycheck)
 ### CDN снова в таблице
 
 `YouTube CDN` и `Netflix CDN` проверялись при каждом запуске, но не выводились. Теперь они идут после GeoIP-баз.
-Это страна узла, с которого этому IP отдают видео (видно, далеко ли сервер от него), поэтому в легенде они не учитываются.
+Это страна узла, с которого этому IP отдают видео, и, как у `Cloudflare CDN`, код аэропорта узла, например `DE (FRA)`
+(видно, далеко ли сервер от него), поэтому в легенде они не учитываются. Разбираются имена узлов YouTube у самого Google, у провайдеров
+и в Google Global Cache (последний шаблон взят из vernette/ipregion).
 
 ## Что исправлено
 
@@ -149,7 +152,7 @@ IP flagged as   Hosting (ipinfo), Hosting (ip-api), VPN (proxycheck)
   `bsdextrautils`/`bsdmainutils` вместо переустановки `util-linux`, а на Arch — `pacman -S --needed` вместо частичного обновления `-Syy`.
 - **Внешний IP подтверждают два разных сервиса** (`ifconfig.me` был в списке дважды, второй заменён на `icanhazip.com`).
 - **Исправлены проверки:** определение блокировки в Amazon Prime, запрос к 2ip.io, ipapi.is (API теперь отдаёт только название страны),
-  коды рынков Bing вроде `XL` и `WW` (вместо них берётся страна из login.live.com), имена узлов YouTube CDN вида `tzfraa-cd`.
+  коды рынков Bing вроде `XL` и `WW` (вместо них берётся страна из login.live.com), имена узлов YouTube CDN вида `tzfraa-cd`; неизвестный код аэропорта больше не выводится как `null`.
 - **Reddit показывает `Blocked`** вместо пустого значения, когда отвечает страницей блокировки. С домашних IP показывает страну.
 - **ipapi.co исключён:** IP дата-центров он отвечает `429 RateLimited`.
 - В легенде считаются только коды стран, так что `Yes`, `No`, `Blocked` и подобные значения не попадают в «страны».
@@ -278,6 +281,8 @@ Options:
 
 - проверяемые сервисы (Google, Netflix, ChatGPT, Reddit…) — в этом и смысл проверки;
 - GeoIP-базы и базы репутации (MaxMind, ipinfo, ip-api, proxycheck, Scamalytics…) — получают адрес в запросе;
+  у ip-api.com, ipapi.is и ipquery.io нет IPv6, поэтому IPv6-адрес они получают в запросе по IPv4 и могут связать
+  оба адреса сервера;
 - служебные: ident.me, ifconfig.me, ipify и icanhazip (внешний IP), edns.ip-api.com (DNS-резолвер),
   GitHub (проверка новой версии, отключается `--no-update-check`);
 - DNS-резолвер (DNS-over-HTTPS): имена резолвятся через Cloudflare `1.1.1.1` (если он недоступен — через Quad9, OpenDNS

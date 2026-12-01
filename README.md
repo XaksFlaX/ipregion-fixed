@@ -37,6 +37,7 @@ How to read it:
 - **Blocks** — Google and YouTube, AI assistants, Video, Music, Social, (since 2026.10.23.13) Closed to Russia, Other,
   then GeoIP databases, CDN and IP reputation.
 - **Columns** — the same check over IPv4 and IPv6. `N/A` in the IPv6 column usually means the service has no IPv6.
+  ip-api.com, ipapi.is and ipquery.io have no IPv6 either, but they look up any address: they are asked about the IPv6 address over IPv4.
 - **Country codes** — where the service thinks the IP is. Here services disagree: about half see Moldova (`MD`), half Romania (`RO`).
 - **YouTube Premium / Music `No`** — Google sees Moldova, where they are not offered.
 - **ChatGPT / Claude / Gemini / Copilot Access `Yes`** — all four work from this IP.
@@ -126,8 +127,9 @@ The version is printed in the header and in JSON (`script_version`).
 ### CDN rows are back in the table
 
 `YouTube CDN` and `Netflix CDN` were checked on every run but hidden. Now they are printed after the GeoIP services.
-They show the country of the video node that serves this IP (useful to see how far the server is from it),
-so they are not counted in the legend.
+They show the country of the video node that serves this IP and, like `Cloudflare CDN`, the airport code of the node,
+e.g. `DE (FRA)` (useful to see how far the server is from it), so they are not counted in the legend.
+YouTube node names are parsed for Google's own nodes, ISP nodes and Google Global Cache (the last pattern is from vernette/ipregion).
 
 ## What is fixed
 
@@ -143,7 +145,7 @@ Compared to [Davoyan/ipregion@a85abbf](https://github.com/Davoyan/ipregion/blob/
   `bsdextrautils`/`bsdmainutils` instead of reinstalling `util-linux`, and `pacman -S --needed` instead of a partial `-Syy` upgrade.
 - **External IP is confirmed by two different services** (`ifconfig.me` was listed twice; the second one is now `icanhazip.com`).
 - **Fixed lookups:** Amazon Prime blocking detection, 2ip.io request, ipapi.is (the API now returns only the country name),
-  Bing market codes such as `XL` and `WW` (falls back to login.live.com), YouTube CDN node names like `tzfraa-cd`.
+  Bing market codes such as `XL` and `WW` (falls back to login.live.com), YouTube CDN node names like `tzfraa-cd`; an unknown airport code no longer shows `null`.
 - **Reddit shows `Blocked`** instead of an empty value when Reddit answers with its block page. From residential IPs it shows the country.
 - **ipapi.co is excluded:** it answers `429 RateLimited` to datacenter IPs.
 - The legend counts only country codes, so `Yes`, `No`, `Blocked` and similar values never appear as "countries".
@@ -289,6 +291,8 @@ Who sees the IP during a run:
 
 - the services being checked (Google, Netflix, ChatGPT, Reddit…) — that is the point of the check;
 - GeoIP and reputation databases (MaxMind, ipinfo, ip-api, proxycheck, Scamalytics…) — they get the address in the request;
+  ip-api.com, ipapi.is and ipquery.io have no IPv6, so they get the IPv6 address in a request sent over IPv4 and can link
+  the two addresses of the server;
 - helpers: ident.me, ifconfig.me, ipify and icanhazip (external IP), edns.ip-api.com (DNS resolver),
   GitHub (update check, `--no-update-check` turns it off);
 - the DNS-over-HTTPS resolver: names are resolved via Cloudflare `1.1.1.1` (Quad9, OpenDNS or AdGuard if it is
