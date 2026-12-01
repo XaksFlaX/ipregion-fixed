@@ -61,8 +61,8 @@ How to read it:
 | Claude Access | `Yes` / `No` | without a key the Anthropic API answers `401` in supported regions and `403 Request not allowed` elsewhere |
 | Netflix Catalog | `Full` / `Originals only` | two licensed titles are opened; if both are missing while a control title opens, Netflix shows only its own titles (region or proxy detection) |
 | Disney+ | country / `No` | Disney+ device registration reports whether the location is supported and which country it sees; `No` also when Disney refuses this IP with "Forbidden location" (seen for hosting IPs even in countries where Disney+ works) |
-| Gemini Access | `Yes` / `No` | the country Google sees, looked up in Google's [list of regions where the Gemini API is available](https://ai.google.dev/gemini-api/docs/available-regions) (downloaded on each run) |
-| Copilot Access | `Yes` / `No` | `copilot.microsoft.com` is behind Cloudflare, which answers `error code: 1009` (country banned) where Copilot is not offered |
+| Gemini Access | `Yes` / `No` | the country Google sees, looked up in Google's [list of regions where the Gemini API is available](https://aistudio.google.com/docs/available-regions) (downloaded on each run) |
+| Copilot Access | `Yes` / `No` | `copilot.microsoft.com` is behind Cloudflare, which answers `error code: 1009` (country banned) where Copilot is not offered; elsewhere it redirects to `copilot.com` |
 | Grok Access | `Yes` / `No` | without a key the xAI API answers `401` where Grok works and `403` "This service is not available in your region." elsewhere |
 
 Disney+ and Gemini come from the [original script](https://github.com/vernette/ipregion/) (both were dropped in Davoyan's fork):

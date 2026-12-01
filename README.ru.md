@@ -67,8 +67,8 @@ VPS в Молдове, версия 2026.10.23.9 (IP-адреса, ASN и имя
 | Netflix Catalog | `Full` / `Originals only` | открываются два лицензионных тайтла; если обоих нет, а контрольный открывается, Netflix показывает только свои сериалы (так бывает в некоторых странах и для IP, которые он считает прокси) |
 | Disney+ | страна / `No` | регистрация устройства Disney+ сообщает, поддерживается ли регион и какую страну видит сервис; `No` и тогда, когда Disney отказывает этому IP с ошибкой «Forbidden location» (так бывает с IP хостеров даже в странах, где Disney+ работает) |
 
-| Gemini Access | `Yes` / `No` | страна, которую видит Google, ищется в официальном [списке регионов, где доступен Gemini API](https://ai.google.dev/gemini-api/docs/available-regions) (скачивается при каждом запуске) |
-| Copilot Access | `Yes` / `No` | `copilot.microsoft.com` стоит за Cloudflare, который отвечает `error code: 1009` («доступ из страны запрещён») там, где Copilot не работает |
+| Gemini Access | `Yes` / `No` | страна, которую видит Google, ищется в официальном [списке регионов, где доступен Gemini API](https://aistudio.google.com/docs/available-regions) (скачивается при каждом запуске) |
+| Copilot Access | `Yes` / `No` | `copilot.microsoft.com` стоит за Cloudflare, который отвечает `error code: 1009` («доступ из страны запрещён») там, где Copilot не работает; в остальных странах перенаправляет на `copilot.com` |
 | Grok Access | `Yes` / `No` | API xAI без ключа отвечает `401` там, где Grok работает, и `403` «This service is not available in your region.» в остальных странах |
 
 Disney+ и Gemini взяты из [оригинального скрипта](https://github.com/vernette/ipregion/) (в форке Davoyan обе проверки убрали):

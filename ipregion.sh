@@ -4,7 +4,7 @@
 shopt -s extglob
 
 # YYYY.MM.DD.N, N = change of the day. Bump on every change of this file (CI checks it)
-SCRIPT_VERSION="2026.10.23.15"
+SCRIPT_VERSION="2026.12.01.1"
 SCRIPT_URL="https://github.com/XaksFlaX/ipregion-fixed"
 DEPENDENCIES=("jq" "curl" "util-linux")
 USER_AGENT="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
@@ -16,8 +16,9 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 SPOTIFY_API_KEY="142b583129b2df829de3656f9eb484e6"
 SPOTIFY_CLIENT_ID="9a8d2f0ce77a4e248bb71fefcb557637"
 
-# Google's list of regions where the Gemini API is available, one "- Country" per line
-GEMINI_REGIONS_URL="https://ai.google.dev/gemini-api/docs/available-regions.md.txt"
+# Google's list of regions where the Gemini API is available, one "* Country" per line
+# (the list moved from ai.google.dev, and its items changed from "- " to "* ")
+GEMINI_REGIONS_URL="https://aistudio.google.com/docs/available-regions.md.txt"
 
 # Countries whose name in Google's list differs from COUNTRY_NAMES word by word
 declare -A GEMINI_REGION_NAMES=(
@@ -25,16 +26,18 @@ declare -A GEMINI_REGION_NAMES=(
   [VA]="Vatican City"
   [LA]="Laos"
   [BQ]="Caribbean Netherlands"
+  [SY]="Syria"
+  [ST]="São Tomé and Príncipe"
 )
 
-# True when $name matches a "- Region" line of $md: one set of significant words contains the other
+# True when $name matches a "* Region" (or "- Region") line of $md: one set of significant words contains the other
 # ("Korea (Republic of)" matches "South Korea", "Congo" matches "Republic of the Congo")
 GEMINI_MATCH_FILTER='
   def stopwords: ["the", "of", "and", "republic", "island", "islands", "saint", "st"];
   def words: ascii_downcase | [splits("[^\\p{L}]+")] | map(select(. != "" and (IN(stopwords[]) | not))) | unique;
   ($name | words) as $wanted
   | ($wanted | length) > 0
-    and ([$md | split("\n")[] | select(startswith("- ")) | .[2:] | words]
+    and ([$md | split("\n")[] | select(startswith("* ") or startswith("- ")) | .[2:] | words]
          | any(. as $region | (($wanted - $region) | length) == 0 or (($region - $wanted) | length) == 0))
 '
 
@@ -2529,9 +2532,9 @@ lookup_gemini_access() {
   fi
 
   name="${GEMINI_REGION_NAMES[$country]:-${COUNTRY_NAMES[$country]}}"
-  regions=$(make_request GET "$GEMINI_REGIONS_URL" --ip-version "$ip_version")
+  regions=$(make_request GET "$GEMINI_REGIONS_URL" --follow --ip-version "$ip_version")
 
-  if [[ -z "$name" ]] || ! grep -q '^- ' <<<"$regions"; then
+  if [[ -z "$name" ]] || ! grep -q '^[*-] ' <<<"$regions"; then
     return
   fi
 
@@ -2543,7 +2546,9 @@ lookup_gemini_access() {
 }
 
 # copilot.microsoft.com sits behind Cloudflare, which answers "error code: 1009"
-# (access from this country is banned) where Copilot is not offered
+# (access from this country is banned) where Copilot is not offered. Elsewhere it redirects
+# to copilot.com, which answers 200 from any country: the redirect
+# itself means "open", so it is not followed
 lookup_copilot_access() {
   local ip_version="$1"
   local response http_code
@@ -2554,7 +2559,7 @@ lookup_copilot_access() {
 
   if grep -q "error code: 1009" <<<"$response"; then
     print_value_or_colored "No" "HEART"
-  elif [[ "$http_code" == "200" ]]; then
+  elif [[ "$http_code" =~ ^(200|301|302|307|308)$ ]]; then
     print_value_or_colored "Yes" "SERVICE"
   fi
 }
