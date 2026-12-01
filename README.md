@@ -76,7 +76,7 @@ Disney+ uses the same request, Gemini the same idea (Google's region list, names
 downloads of CLDR names. Also from the original: two more GeoIP databases (ip2location.io, ifconfig.co),
 `Cloudflare CDN` (the Cloudflare data center that serves the IP, e.g. `DE (FRA)`; when `speed.cloudflare.com/meta` has no
 data center for the address, the airport code comes from `/cdn-cgi/trace`) and `Microsoft (account)`
-(the country login.live.com sees; the Bing row uses it only as a fallback). Perplexity is not checked: its API answers the same from Russia and from the Netherlands,
+(the country login.live.com sees; the Bing row uses it only as the last fallback). Perplexity is not checked: its API answers the same from Russia and from the Netherlands,
 and its site is behind bot protection, so there is no regional signal.
 
 ### Closed to Russia
@@ -150,7 +150,8 @@ Compared to [Davoyan/ipregion@a85abbf](https://github.com/Davoyan/ipregion/blob/
   `bsdextrautils`/`bsdmainutils` instead of reinstalling `util-linux`, and `pacman -S --needed` instead of a partial `-Syy` upgrade.
 - **External IP is confirmed by two different services** (`ifconfig.me` was listed twice; the second one is now `icanhazip.com`).
 - **Fixed lookups:** Amazon Prime blocking detection, 2ip.io request, ipapi.is (the API now returns only the country name),
-  Bing market codes such as `XL` and `WW` (falls back to login.live.com), YouTube CDN node names like `tzfraa-cd`; an unknown airport code no longer shows `null`;
+  Bing market codes such as `XL` and `WW` (then the country Bing itself gives the IP, `RevIpCC` in the page, or the country
+  of the search market Bing picked, e.g. `es-pa` → `PA`; login.live.com only if the page has neither), YouTube CDN node names like `tzfraa-cd`; an unknown airport code no longer shows `null`;
   the last fallback of the Google row (the country name on Google Play) is matched locally, since restcountries.com closed its v3.1 API
   (Google's spellings such as `South Korea`, `Czechia` or `Bosnia &amp; Herzegovina` are understood too).
 - **Reddit shows `Blocked`** instead of an empty value when Reddit answers with its block page. From residential IPs it shows the country.

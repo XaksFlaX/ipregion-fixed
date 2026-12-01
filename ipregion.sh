@@ -4,7 +4,7 @@
 shopt -s extglob
 
 # YYYY.MM.DD.N, N = change of the day. Bump on every change of this file (CI checks it)
-SCRIPT_VERSION="2026.12.01.3"
+SCRIPT_VERSION="2026.12.01.4"
 SCRIPT_URL="https://github.com/XaksFlaX/ipregion-fixed"
 DEPENDENCIES=("jq" "curl" "util-linux")
 USER_AGENT="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
@@ -2537,7 +2537,7 @@ lookup_google_search_captcha() {
 
 lookup_bing() {
   local ip_version="$1"
-  local response region
+  local response region market
 
   response=$(make_request GET "https://www.bing.com/search?q=cats" --follow --ip-version "$ip_version" --user-agent "$USER_AGENT")
   region=$(grep -woP 'Region\s{0,}:\s{0,}"\K[^"]+' <<<"$response" | head -n 1)
@@ -2548,7 +2548,22 @@ lookup_bing() {
 
   region="${region:0:2}"
 
-  # WW (worldwide), XL (Latin America) and other market codes are not countries
+  # WW (worldwide), XL (Latin America) and other market codes are not countries. Then the country
+  # Bing itself gives the IP: RevIpCC:"pa" in the page (Bing serves two page variants, both carry it)
+  if [[ -z "$region" || "$region" == "WW" || "$region" == "EU" || -z "${COUNTRY_NAMES[$region]+x}" ]]; then
+    region=$(grep -oP 'RevIpCC:"\K[A-Za-z]{2}(?=")' <<<"$response" | head -n 1)
+    region="${region^^}"
+  fi
+
+  # Or the search market Bing picked for the IP, "&mkt=' + encodeURIComponent('es-pa')" (only in one of
+  # the variants): its country part (es-pa -> PA; es-xl or en-ww name no country)
+  if [[ -z "$region" || "$region" == "WW" || "$region" == "EU" || -z "${COUNTRY_NAMES[$region]+x}" ]]; then
+    market=$(grep -oP "&mkt=' ?\+ ?encodeURIComponent\('\K[a-z]{2}-[a-z]{2}(?='\))" <<<"$response" | head -n 1)
+    region="${market#*-}"
+    region="${region^^}"
+  fi
+
+  # Neither: the country login.live.com sees (the same as the Microsoft (account) row)
   if [[ -z "$region" || "$region" == "WW" || "$region" == "EU" || -z "${COUNTRY_NAMES[$region]+x}" ]]; then
     response=$(make_request GET "https://login.live.com" --ip-version "$ip_version" --user-agent "$USER_AGENT")
     region=$(grep -oP '"sRequestCountry":"\K[^"]*' <<<"$response" | head -n 1)
